@@ -6,6 +6,7 @@ import { Responsive, WidthProvider, type Layouts } from "react-grid-layout";
 import { ParticlesBackground } from "../components/ParticlesBackground";
 import { WeatherEffects } from "../components/WeatherEffects";
 import { useWeather } from "../contexts/WeatherContext";
+import { LITE } from "../legacy";
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
 import type {
@@ -1077,7 +1078,7 @@ export function Dashboard() {
       onWheel={handleWheelNavigation}
     >
       {/* Particles Background (only when particles theme is selected) */}
-      {showParticles && particleHue !== undefined && (
+      {!LITE && showParticles && particleHue !== undefined && (
         <ParticlesBackground
           count={window.innerWidth < 768 ? 30 : 50}
           baseHue={particleHue}
@@ -1087,7 +1088,7 @@ export function Dashboard() {
       )}
 
       {/* Weather Effects Background (when weather widget has extendToBackground enabled) */}
-      {weatherState?.enabled && (
+      {!LITE && weatherState?.enabled && (
         <WeatherEffects
           weatherCode={weatherState.weatherCode}
           isDay={weatherState.isDay}
@@ -1117,7 +1118,7 @@ export function Dashboard() {
         }
       `}</style>
       {/* Background decorative elements */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
+      <div className="lite-hide absolute inset-0 overflow-hidden pointer-events-none">
         <div className="absolute -top-40 -right-40 w-96 h-96 bg-purple-500/10 rounded-full blur-3xl"></div>
         <div className="absolute -bottom-40 -left-40 w-96 h-96 bg-blue-500/10 rounded-full blur-3xl"></div>
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-pink-500/5 rounded-full blur-3xl"></div>

@@ -38,3 +38,17 @@ body {
   transition: transform 0.15s ease-out, opacity 0.15s ease-out;
   will-change: transform, opacity;
 }
+
+/* Lite mode (old/slow devices, see src/legacy.ts) */
+html.lite *,
+html.lite *::before,
+html.lite *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  filter: none !important;
+  box-shadow: none !important;
+  transition: none !important;
+}
+html.lite .lite-hide {
+  display: none !important;
+}
