@@ -7,6 +7,7 @@ import { ParticlesBackground } from "../components/ParticlesBackground";
 import { WeatherEffects } from "../components/WeatherEffects";
 import { useWeather } from "../contexts/WeatherContext";
 import { LITE } from "../legacy";
+import { useElementSize } from "../hooks/useElementSize";
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
 import type {
@@ -22,6 +23,17 @@ const GRID_BREAKPOINTS = { lg: 1200, md: 996, sm: 768, xs: 480, xxs: 0 };
 const GRID_COLS = { lg: 12, md: 10, sm: 6, xs: 4, xxs: 2 };
 const ROW_HEIGHT = 120;
 const GRID_MARGIN = 10;
+// "Fit" rendering: the grid is always laid out on a fixed reference canvas
+// (the 12-column layout, at the width it has on a large screen) and scaled down
+// to the available width, so every screen shows the same dashboard with the
+// same proportions instead of a re-flowed layout.
+// 1672px = grid width inside the max-w-[1760px] container (lg:px-8 + md:px-3).
+const FIT_GRID_WIDTH = 1672;
+const FIT_BREAKPOINTS = { lg: 0 };
+const FIT_COLS = { lg: GRID_COLS.lg };
+// Below this scale the fitted dashboard gets too small to use: fall back to
+// the re-flowed responsive layouts (unless desktop view is forced).
+const FIT_MIN_SCALE = 0.5;
 type GridBreakpoint = keyof typeof GRID_COLS;
 type DashboardTone = "violet" | "ocean" | "emerald" | "sunset" | "particles";
 const DASHBOARD_TONES: Record<
@@ -158,6 +170,16 @@ export function Dashboard() {
 
   const isMobileView =
     viewMode === "mobile" ? true : viewMode === "desktop" ? false : windowWidth < 400;
+
+  // Fit rendering (see FIT_GRID_WIDTH): measure the width available to the grid
+  // and the unscaled height of the canvas to derive the scale and reserve the
+  // right amount of vertical space.
+  const [fitOuterRef, fitOuterSize] = useElementSize();
+  const [fitCanvasRef, fitCanvasSize] = useElementSize();
+  const fitRawScale = fitOuterSize.width > 0 ? fitOuterSize.width / FIT_GRID_WIDTH : 1;
+  const fitMode =
+    !isMobileView && (viewMode === "desktop" || fitRawScale >= FIT_MIN_SCALE);
+  const fitScale = fitMode ? Math.min(1, fitRawScale) : 1;
 
   const cycleViewMode = useCallback(() => {
     setViewMode((prev) =>
@@ -755,7 +777,11 @@ export function Dashboard() {
       return;
     }
 
-    const bp = getBreakpointFromWidth(gridEl.clientWidth);
+    // Layout (unscaled) width vs on-screen width gives the current fit scale.
+    const gridWidth = gridEl.offsetWidth;
+    const scale = gridWidth > 0 ? rect.width / gridWidth : 1;
+
+    const bp = fitMode ? "lg" : getBreakpointFromWidth(gridWidth);
     const cols = GRID_COLS[bp];
     if (!cols) return;
 
@@ -767,12 +793,12 @@ export function Dashboard() {
     const w = Math.max(1, Math.min(cols, currentItem?.w || widget?.position?.w || 3));
     const h = Math.max(1, currentItem?.h || widget?.position?.h || 2);
 
-    const colWidth = (rect.width - GRID_MARGIN * (cols - 1)) / cols;
+    const colWidth = (gridWidth - GRID_MARGIN * (cols - 1)) / cols;
     const stepX = colWidth + GRID_MARGIN;
     const stepY = ROW_HEIGHT + GRID_MARGIN;
 
-    const relativeX = Math.max(0, dropPoint.clientX - rect.left);
-    const relativeY = Math.max(0, dropPoint.clientY - rect.top);
+    const relativeX = Math.max(0, dropPoint.clientX - rect.left) / scale;
+    const relativeY = Math.max(0, dropPoint.clientY - rect.top) / scale;
 
     const x = Math.max(0, Math.min(cols - w, Math.floor(relativeX / stepX)));
     const y = Math.max(0, Math.floor(relativeY / stepY));
@@ -1506,11 +1532,38 @@ export function Dashboard() {
               </div>
             ) : (
               <div ref={gridAreaRef} className="relative w-full px-2 md:px-3">
+                {/* Outer box: measures the available width and reserves the scaled height */}
+                <div
+                  ref={fitOuterRef}
+                  style={
+                    fitMode && fitScale < 1
+                      ? { height: fitCanvasSize.height * fitScale }
+                      : undefined
+                  }
+                >
+                {/* Canvas: fixed reference width, scaled down to fit */}
+                <div
+                  ref={fitCanvasRef}
+                  style={
+                    fitMode
+                      ? {
+                          width: FIT_GRID_WIDTH,
+                          margin: "0 auto",
+                          ...(fitScale < 1 && {
+                            transform: `scale(${fitScale})`,
+                            transformOrigin: "0 0",
+                          }),
+                        }
+                      : undefined
+                  }
+                >
                 <ResponsiveGridLayout
+                  key={fitMode ? "fit" : "fluid"}
                   className="layout"
                   layouts={gridLayoutsForRender}
-                  breakpoints={GRID_BREAKPOINTS}
-                  cols={GRID_COLS}
+                  breakpoints={fitMode ? FIT_BREAKPOINTS : GRID_BREAKPOINTS}
+                  cols={fitMode ? FIT_COLS : GRID_COLS}
+                  transformScale={fitScale}
                   rowHeight={ROW_HEIGHT}
                   margin={[GRID_MARGIN, GRID_MARGIN]}
                   isDraggable={editMode}
@@ -1898,6 +1951,8 @@ export function Dashboard() {
                     );
                   })}
                 </ResponsiveGridLayout>
+                </div>
+                </div>
               </div>
             )}
           </main>
