@@ -150,6 +150,9 @@ export function Dashboard() {
   const gridAreaRef = useRef<HTMLDivElement | null>(null);
   const carouselRef = useRef<HTMLDivElement | null>(null);
   const shouldHideTitle = isFullscreen && hideTitleInFullscreen;
+  // Editing a dashboard whose title is hidden in fullscreen: keep the header
+  // minimal (menu only) so the edit view stays close to the fullscreen result.
+  const compactEditHeader = editMode && hideTitleInFullscreen && !isFullscreen;
   const currentDashboardIndex = dashboard
     ? dashboards.findIndex((d) => d.id === dashboard.id)
     : -1;
@@ -253,22 +256,29 @@ export function Dashboard() {
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, [showScreenGuide, fitOuterSize.width, isFullscreen, hideTitleInFullscreen]);
+  }, [showScreenGuide, fitOuterSize.width, isFullscreen, hideTitleInFullscreen, compactEditHeader]);
 
   // Bottom of the guided screen, in canvas (unscaled) pixels.
+  // With the title hidden in fullscreen, the dashboard is meant to run
+  // fullscreen with the whole screen given to the grid: guide on that.
+  // Otherwise the header and page padding take their share of the height.
+  const screenGuideFullscreen = hideTitleInFullscreen || screenGuide !== "current";
   let screenGuideY: number | null = null;
   if (showScreenGuide && guideMetrics.viewportHeight > 0) {
-    if (screenGuide === "current") {
-      const chrome = guideMetrics.gridTop + getPagePadding(window.innerWidth).y;
-      screenGuideY = (guideMetrics.viewportHeight - chrome) / fitScale;
-    } else {
-      const preset = SCREEN_GUIDE_PRESETS[screenGuide as keyof typeof SCREEN_GUIDE_PRESETS];
-      // Fullscreen with the title hidden leaves the whole screen to the grid.
-      const chrome = hideTitleInFullscreen
-        ? 0
-        : guideMetrics.gridTop + getPagePadding(preset.width).y;
-      screenGuideY = (preset.height - chrome) / getFitScaleForViewport(preset.width);
-    }
+    const target =
+      screenGuide === "current"
+        ? hideTitleInFullscreen
+          ? { width: window.screen.width, height: window.screen.height }
+          : { width: window.innerWidth, height: guideMetrics.viewportHeight }
+        : SCREEN_GUIDE_PRESETS[screenGuide as keyof typeof SCREEN_GUIDE_PRESETS];
+    const chrome = hideTitleInFullscreen
+      ? 0
+      : guideMetrics.gridTop + getPagePadding(target.width).y;
+    const scale =
+      screenGuide === "current" && !hideTitleInFullscreen
+        ? fitScale
+        : getFitScaleForViewport(target.width);
+    screenGuideY = (target.height - chrome) / scale;
     screenGuideY = Math.max(0, Math.round(screenGuideY));
   }
 
@@ -1244,13 +1254,24 @@ export function Dashboard() {
       <div
         className={`relative z-10 flex flex-col ${
           isMobileView && !editMode ? "h-screen overflow-hidden" : "min-h-screen"
-        } ${shouldHideTitle ? "py-0" : "py-6 md:py-8 lg:py-10"}`}
+        } ${
+          shouldHideTitle
+            ? "py-0"
+            : compactEditHeader
+              ? "py-2"
+              : "py-6 md:py-8 lg:py-10"
+        }`}
       >
         <div className="w-full max-w-[1760px] mx-auto px-5 md:px-7 lg:px-8 flex-1 flex flex-col min-h-0">
           {/* Header */}
           <header className={`${shouldHideTitle ? "hidden" : "mb-2 md:mb-3"}`}>
             <div className="px-2 md:px-3 py-2 flex items-center justify-between gap-2">
-              {!shouldHideTitle && (
+              {compactEditHeader && (
+                <span className="text-xs text-white/50">
+                  Titre masqué en plein écran
+                </span>
+              )}
+              {!shouldHideTitle && !compactEditHeader && (
                 <div>
                   <div className="flex items-center gap-3 mb-2">
                     {editMode ? (
@@ -2083,7 +2104,7 @@ export function Dashboard() {
                       }}
                     >
                       Bas de l'écran · {getScreenGuideLabel(screenGuide)}
-                      {screenGuide !== "current" && " (plein écran)"}
+                      {screenGuideFullscreen && " (plein écran)"}
                     </span>
                   </div>
                 )}
