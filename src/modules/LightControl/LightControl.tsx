@@ -3,6 +3,7 @@ import type { WidgetComponentProps } from "../../types";
 import { api } from "../../services/api";
 import { useWidgetRealtimeState } from "../hooks/useWidgetRealtimeState";
 import { conicGradient } from "../../utils/conicGradient";
+import { useElementSize } from "../../hooks/useElementSize";
 
 const HUE_WHEEL_COLORS = ["#ff3f3f", "#ffd93f", "#52ff3f", "#3fffd6", "#3f7bff", "#b13fff", "#ff3f8f", "#ff3f3f"];
 const WHITE_WHEEL_COLORS = ["#7ec8ff", "#d6ecff", "#f6f6f6", "#ffe1b1", "#ffbe73", "#7ec8ff"];
@@ -68,6 +69,8 @@ export function LightControl({ dashboardWidget }: WidgetComponentProps) {
   const [isSending, setIsSending] = useState(false);
 
   const wheelRef = useRef<HTMLDivElement | null>(null);
+
+  const [wheelAreaRef, wheelArea] = useElementSize();
   const brightnessRef = useRef<HTMLDivElement | null>(null);
   const isDraggingRef = useRef(false);
   const isDraggingBrightnessRef = useRef(false);
@@ -257,8 +260,18 @@ export function LightControl({ dashboardWidget }: WidgetComponentProps) {
 
   const wheelAngle = mode === "color" ? hue : (whiteTone / 100) * 180;
   const knobAngle = ((wheelAngle - 180) * Math.PI) / 180;
-  const knobX = 50 + Math.cos(knobAngle) * 38;
-  const knobY = 50 + Math.sin(knobAngle) * 38;
+  // The wheel fills the space left between the header and the brightness
+  // slider; its ring (the touch target) and knob scale with it.
+  const wheelSize =
+    wheelArea.height > 0
+      ? Math.max(140, Math.min(420, Math.min(wheelArea.width, wheelArea.height) - 12))
+      : 180;
+  const ringWidth = Math.round(wheelSize * 0.18);
+  const knobSize = Math.max(24, Math.round(ringWidth * 0.8));
+  // Knob travels along the middle of the ring (radius in % of the wheel).
+  const knobRadius = 50 - (ringWidth / wheelSize) * 50;
+  const knobX = 50 + Math.cos(knobAngle) * knobRadius;
+  const knobY = 50 + Math.sin(knobAngle) * knobRadius;
 
   return (
     <div className="relative h-full flex flex-col p-5 bg-white/5 backdrop-blur-xl rounded-2xl overflow-hidden transition-all duration-300">
@@ -332,10 +345,14 @@ export function LightControl({ dashboardWidget }: WidgetComponentProps) {
         </span>
       </div>
 
-      <div className="relative z-10 flex-1 grid place-items-center">
+      <div
+        ref={wheelAreaRef}
+        className="relative z-10 flex-1 min-h-0 grid place-items-center"
+      >
         <div
           ref={wheelRef}
-          className="relative w-[180px] h-[180px] rounded-full cursor-pointer touch-none select-none"
+          className="relative rounded-full cursor-pointer touch-none select-none"
+          style={{ width: wheelSize, height: wheelSize }}
           onPointerDown={(event) => {
             isDraggingRef.current = true;
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -365,13 +382,18 @@ export function LightControl({ dashboardWidget }: WidgetComponentProps) {
           />
 
           {/* Inner cutout to make it a ring */}
-          <div className="absolute inset-[22px] rounded-full bg-slate-950/90 border border-white/10 backdrop-blur-sm" />
+          <div
+            className="absolute rounded-full bg-slate-950/90 border border-white/10 backdrop-blur-sm"
+            style={{ top: ringWidth, right: ringWidth, bottom: ringWidth, left: ringWidth }}
+          />
 
           {/* Center preview */}
-          <div className="absolute inset-[30px] rounded-full grid place-items-center">
+          <div className="absolute inset-0 rounded-full grid place-items-center pointer-events-none">
             <div
-              className="w-14 h-14 rounded-full transition-all duration-300 shadow-lg"
+              className="rounded-full transition-all duration-300 shadow-lg"
               style={{
+                width: Math.round(wheelSize * 0.3),
+                height: Math.round(wheelSize * 0.3),
                 backgroundColor: previewColor,
                 boxShadow: isOn ? `0 0 25px ${previewColor}50, 0 0 50px ${previewColor}20` : "none",
               }}
@@ -380,8 +402,10 @@ export function LightControl({ dashboardWidget }: WidgetComponentProps) {
 
           {/* Knob */}
           <div
-            className="absolute w-6 h-6 rounded-full border-[2.5px] border-white -translate-x-1/2 -translate-y-1/2 transition-[background-color] duration-150"
+            className="absolute rounded-full border-[2.5px] border-white -translate-x-1/2 -translate-y-1/2 transition-[background-color] duration-150"
             style={{
+              width: knobSize,
+              height: knobSize,
               left: `${knobX}%`,
               top: `${knobY}%`,
               backgroundColor: previewColor,
