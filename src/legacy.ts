@@ -26,3 +26,15 @@ function readLite(): boolean {
 export const LITE = readLite()
 
 if (LITE) document.documentElement.classList.add('lite')
+
+// Browsers without :focus-visible (Firefox < 85) draw a focus ring on every
+// tap/click instead of keyboard focus only. Flag them so CSS can drop it.
+function supportsFocusVisible(): boolean {
+  try {
+    return CSS.supports('selector(:focus-visible)')
+  } catch {
+    return false
+  }
+}
+
+if (!supportsFocusVisible()) document.documentElement.classList.add('no-focus-visible')

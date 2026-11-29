@@ -67,3 +67,12 @@ html.lite *::after {
 html.lite .lite-hide {
   display: none !important;
 }
+
+/* No :focus-visible support (see src/legacy.ts): the focus ring would show on
+   every tap, so remove it. */
+html.no-focus-visible :focus {
+  outline: none !important;
+}
+html.no-focus-visible ::-moz-focus-inner {
+  border: 0 !important;
+}
