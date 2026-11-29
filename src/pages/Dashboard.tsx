@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../services/api";
 import { getWidgetComponent } from "../modules/WidgetRegistry";
@@ -34,6 +34,44 @@ const FIT_COLS = { lg: GRID_COLS.lg };
 // Below this scale the fitted dashboard gets too small to use: fall back to
 // the re-flowed responsive layouts (unless desktop view is forced).
 const FIT_MIN_SCALE = 0.5;
+
+// Page padding around the grid for a given viewport width, mirroring the
+// Tailwind classes of the layout (x: px-5 md:px-7 lg:px-8 + px-2 md:px-3 on
+// both sides, y: bottom padding of py-6 md:py-8 lg:py-10).
+const getPagePadding = (viewportWidth: number) =>
+  viewportWidth >= 1024
+    ? { x: 88, y: 40 }
+    : viewportWidth >= 768
+      ? { x: 80, y: 32 }
+      : { x: 56, y: 24 };
+
+// Fit scale a screen of the given viewport width renders the dashboard at.
+const getFitScaleForViewport = (viewportWidth: number) =>
+  Math.min(
+    1,
+    (Math.min(viewportWidth, 1760) - getPagePadding(viewportWidth).x) / FIT_GRID_WIDTH,
+  );
+
+// Screen guide (edit mode): marks where the bottom of a screen falls on the
+// canvas, so a layout built on a large screen is known to fit without scrolling.
+// "current" is this screen as it is now (100vh); presets are other devices,
+// assumed to run the dashboard in fullscreen.
+const SCREEN_GUIDE_PRESETS = {
+  "tablet-1280": { label: "Tablette 1280×800", width: 1280, height: 800 },
+  "tablet-1024": { label: "Tablette 1024×768", width: 1024, height: 768 },
+} as const;
+type ScreenGuide = "off" | "current" | keyof typeof SCREEN_GUIDE_PRESETS;
+const SCREEN_GUIDES: ScreenGuide[] = [
+  "off",
+  "current",
+  ...(Object.keys(SCREEN_GUIDE_PRESETS) as (keyof typeof SCREEN_GUIDE_PRESETS)[]),
+];
+const getScreenGuideLabel = (guide: ScreenGuide) =>
+  guide === "off"
+    ? "Aucun"
+    : guide === "current"
+      ? "Cet écran"
+      : SCREEN_GUIDE_PRESETS[guide].label;
 type GridBreakpoint = keyof typeof GRID_COLS;
 type DashboardTone = "violet" | "ocean" | "emerald" | "sunset" | "particles";
 const DASHBOARD_TONES: Record<
@@ -180,6 +218,59 @@ export function Dashboard() {
   const fitMode =
     !isMobileView && (viewMode === "desktop" || fitRawScale >= FIT_MIN_SCALE);
   const fitScale = fitMode ? Math.min(1, fitRawScale) : 1;
+
+  // Screen guide (edit mode only, see SCREEN_GUIDE_PRESETS)
+  const [screenGuide, setScreenGuide] = useState<ScreenGuide>(() => {
+    const stored = localStorage.getItem("dashboard-screenGuide") as ScreenGuide | null;
+    return stored && SCREEN_GUIDES.includes(stored) ? stored : "current";
+  });
+  useEffect(() => {
+    localStorage.setItem("dashboard-screenGuide", screenGuide);
+  }, [screenGuide]);
+  const cycleScreenGuide = useCallback(() => {
+    setScreenGuide(
+      (prev) => SCREEN_GUIDES[(SCREEN_GUIDES.indexOf(prev) + 1) % SCREEN_GUIDES.length],
+    );
+  }, []);
+
+  // Live metrics the guide depends on: where the grid starts on the page and
+  // the viewport height.
+  const showScreenGuide = editMode && fitMode && screenGuide !== "off";
+  const [guideMetrics, setGuideMetrics] = useState({ gridTop: 0, viewportHeight: 0 });
+  useLayoutEffect(() => {
+    if (!showScreenGuide) return;
+    const measure = () => {
+      const gridArea = gridAreaRef.current;
+      if (!gridArea) return;
+      const gridTop = Math.round(gridArea.getBoundingClientRect().top + window.scrollY);
+      const viewportHeight = window.innerHeight;
+      setGuideMetrics((prev) =>
+        prev.gridTop === gridTop && prev.viewportHeight === viewportHeight
+          ? prev
+          : { gridTop, viewportHeight },
+      );
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [showScreenGuide, fitOuterSize.width, isFullscreen, hideTitleInFullscreen]);
+
+  // Bottom of the guided screen, in canvas (unscaled) pixels.
+  let screenGuideY: number | null = null;
+  if (showScreenGuide && guideMetrics.viewportHeight > 0) {
+    if (screenGuide === "current") {
+      const chrome = guideMetrics.gridTop + getPagePadding(window.innerWidth).y;
+      screenGuideY = (guideMetrics.viewportHeight - chrome) / fitScale;
+    } else {
+      const preset = SCREEN_GUIDE_PRESETS[screenGuide as keyof typeof SCREEN_GUIDE_PRESETS];
+      // Fullscreen with the title hidden leaves the whole screen to the grid.
+      const chrome = hideTitleInFullscreen
+        ? 0
+        : guideMetrics.gridTop + getPagePadding(preset.width).y;
+      screenGuideY = (preset.height - chrome) / getFitScaleForViewport(preset.width);
+    }
+    screenGuideY = Math.max(0, Math.round(screenGuideY));
+  }
 
   const cycleViewMode = useCallback(() => {
     setViewMode((prev) =>
@@ -1363,6 +1454,26 @@ export function Dashboard() {
                           </button>
                         )}
 
+                        {/* Screen guide (edit mode only) */}
+                        {editMode && fitMode && (
+                          <button
+                            onClick={cycleScreenGuide}
+                            className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-white/10 transition-colors text-left"
+                          >
+                            <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                              screenGuide !== "off" ? "bg-amber-500/20" : "bg-white/10"
+                            }`}>
+                              <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                              </svg>
+                            </div>
+                            <div>
+                              <div className="text-sm text-white">Guide d'écran</div>
+                              <div className="text-xs text-white/50">{getScreenGuideLabel(screenGuide)}</div>
+                            </div>
+                          </button>
+                        )}
+
                         <div className="h-px bg-white/10 my-1" />
 
                         {/* Admin */}
@@ -1547,8 +1658,11 @@ export function Dashboard() {
                   style={
                     fitMode
                       ? {
+                          position: "relative",
                           width: FIT_GRID_WIDTH,
                           margin: "0 auto",
+                          // keep the guide line reachable even on a short layout
+                          minHeight: screenGuideY !== null ? screenGuideY + 48 : undefined,
                           ...(fitScale < 1 && {
                             transform: `scale(${fitScale})`,
                             transformOrigin: "0 0",
@@ -1951,6 +2065,28 @@ export function Dashboard() {
                     );
                   })}
                 </ResponsiveGridLayout>
+                {screenGuideY !== null && (
+                  <div
+                    className="pointer-events-none absolute inset-x-0 bottom-0 z-[5]"
+                    style={{
+                      top: screenGuideY,
+                      borderTop: `${2 / fitScale}px dashed rgba(251, 191, 36, 0.9)`,
+                      background:
+                        "repeating-linear-gradient(135deg, rgba(0,0,0,0.28) 0, rgba(0,0,0,0.28) 12px, rgba(0,0,0,0.4) 12px, rgba(0,0,0,0.4) 24px)",
+                    }}
+                  >
+                    <span
+                      className="absolute right-0 bottom-full whitespace-nowrap rounded-t-md bg-amber-400 font-medium text-slate-900"
+                      style={{
+                        fontSize: 12 / fitScale,
+                        padding: `${2 / fitScale}px ${8 / fitScale}px`,
+                      }}
+                    >
+                      Bas de l'écran · {getScreenGuideLabel(screenGuide)}
+                      {screenGuide !== "current" && " (plein écran)"}
+                    </span>
+                  </div>
+                )}
                 </div>
                 </div>
               </div>
