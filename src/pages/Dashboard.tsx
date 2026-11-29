@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../services/api";
 import { getWidgetComponent } from "../modules/WidgetRegistry";
@@ -8,6 +8,8 @@ import { WeatherEffects } from "../components/WeatherEffects";
 import { useWeather } from "../contexts/WeatherContext";
 import { LITE } from "../legacy";
 import { useElementSize } from "../hooks/useElementSize";
+import { DashboardInfoProvider } from "../contexts/DashboardInfoContext";
+import type { TitleAlign } from "../modules/Title/Title";
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
 import type {
@@ -35,27 +37,24 @@ const FIT_COLS = { lg: GRID_COLS.lg };
 // the re-flowed responsive layouts (unless desktop view is forced).
 const FIT_MIN_SCALE = 0.5;
 
-// Page padding around the grid for a given viewport width, mirroring the
-// Tailwind classes of the layout (x: px-5 md:px-7 lg:px-8 + px-2 md:px-3 on
-// both sides, y: bottom padding of py-6 md:py-8 lg:py-10).
-const getPagePadding = (viewportWidth: number) =>
-  viewportWidth >= 1024
-    ? { x: 88, y: 40 }
-    : viewportWidth >= 768
-      ? { x: 80, y: 32 }
-      : { x: 56, y: 24 };
+// Horizontal page padding around the grid for a given viewport width,
+// mirroring the Tailwind classes of the layout (px-5 md:px-7 lg:px-8 plus
+// px-2 md:px-3, on both sides).
+const getGridSidePadding = (viewportWidth: number) =>
+  viewportWidth >= 1024 ? 88 : viewportWidth >= 768 ? 80 : 56;
 
 // Fit scale a screen of the given viewport width renders the dashboard at.
 const getFitScaleForViewport = (viewportWidth: number) =>
   Math.min(
     1,
-    (Math.min(viewportWidth, 1760) - getPagePadding(viewportWidth).x) / FIT_GRID_WIDTH,
+    (Math.min(viewportWidth, 1760) - getGridSidePadding(viewportWidth)) / FIT_GRID_WIDTH,
   );
 
 // Screen guide (edit mode): marks where the bottom of a screen falls on the
 // canvas, so a layout built on a large screen is known to fit without scrolling.
-// "current" is this screen as it is now (100vh); presets are other devices,
-// assumed to run the dashboard in fullscreen.
+// Dashboards are sized for fullscreen, where the grid gets the whole screen
+// (the header only exists outside fullscreen; a title is a widget like any
+// other). "current" is this device's screen, presets are other devices.
 const SCREEN_GUIDE_PRESETS = {
   "tablet-1280": { label: "Tablette 1280×800", width: 1280, height: 800 },
   "tablet-1024": { label: "Tablette 1024×768", width: 1024, height: 768 },
@@ -66,6 +65,7 @@ const SCREEN_GUIDES: ScreenGuide[] = [
   "current",
   ...(Object.keys(SCREEN_GUIDE_PRESETS) as (keyof typeof SCREEN_GUIDE_PRESETS)[]),
 ];
+const TITLE_ALIGNS: TitleAlign[] = ["left", "center", "right"];
 const getScreenGuideLabel = (guide: ScreenGuide) =>
   guide === "off"
     ? "Aucun"
@@ -116,9 +116,6 @@ export function Dashboard() {
   const [editMode, setEditMode] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [hideTitleInFullscreen, setHideTitleInFullscreen] = useState(() => {
-    return localStorage.getItem("hideTitleInFullscreen") === "1";
-  });
   const [widgetToDelete, setWidgetToDelete] = useState<string | null>(null);
   const [deletingWidget, setDeletingWidget] = useState(false);
   const [dashboardNameDraft, setDashboardNameDraft] = useState("");
@@ -149,10 +146,6 @@ export function Dashboard() {
   const dashboardContainerRef = useRef<HTMLDivElement | null>(null);
   const gridAreaRef = useRef<HTMLDivElement | null>(null);
   const carouselRef = useRef<HTMLDivElement | null>(null);
-  const shouldHideTitle = isFullscreen && hideTitleInFullscreen;
-  // Editing a dashboard whose title is hidden in fullscreen: keep the header
-  // minimal (menu only) so the edit view stays close to the fullscreen result.
-  const compactEditHeader = editMode && hideTitleInFullscreen && !isFullscreen;
   const currentDashboardIndex = dashboard
     ? dashboards.findIndex((d) => d.id === dashboard.id)
     : -1;
@@ -190,12 +183,6 @@ export function Dashboard() {
     };
   }, []);
 
-  useEffect(() => {
-    localStorage.setItem(
-      "hideTitleInFullscreen",
-      hideTitleInFullscreen ? "1" : "0",
-    );
-  }, [hideTitleInFullscreen]);
 
   // Persist viewMode and listen for resize
   useEffect(() => {
@@ -236,50 +223,18 @@ export function Dashboard() {
     );
   }, []);
 
-  // Live metrics the guide depends on: where the grid starts on the page and
-  // the viewport height.
+  // Bottom of the guided screen in fullscreen, in canvas (unscaled) pixels.
   const showScreenGuide = editMode && fitMode && screenGuide !== "off";
-  const [guideMetrics, setGuideMetrics] = useState({ gridTop: 0, viewportHeight: 0 });
-  useLayoutEffect(() => {
-    if (!showScreenGuide) return;
-    const measure = () => {
-      const gridArea = gridAreaRef.current;
-      if (!gridArea) return;
-      const gridTop = Math.round(gridArea.getBoundingClientRect().top + window.scrollY);
-      const viewportHeight = window.innerHeight;
-      setGuideMetrics((prev) =>
-        prev.gridTop === gridTop && prev.viewportHeight === viewportHeight
-          ? prev
-          : { gridTop, viewportHeight },
-      );
-    };
-    measure();
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, [showScreenGuide, fitOuterSize.width, isFullscreen, hideTitleInFullscreen, compactEditHeader]);
-
-  // Bottom of the guided screen, in canvas (unscaled) pixels.
-  // With the title hidden in fullscreen, the dashboard is meant to run
-  // fullscreen with the whole screen given to the grid: guide on that.
-  // Otherwise the header and page padding take their share of the height.
-  const screenGuideFullscreen = hideTitleInFullscreen || screenGuide !== "current";
   let screenGuideY: number | null = null;
-  if (showScreenGuide && guideMetrics.viewportHeight > 0) {
+  if (showScreenGuide) {
     const target =
       screenGuide === "current"
-        ? hideTitleInFullscreen
-          ? { width: window.screen.width, height: window.screen.height }
-          : { width: window.innerWidth, height: guideMetrics.viewportHeight }
+        ? { width: window.screen.width, height: window.screen.height }
         : SCREEN_GUIDE_PRESETS[screenGuide as keyof typeof SCREEN_GUIDE_PRESETS];
-    const chrome = hideTitleInFullscreen
-      ? 0
-      : guideMetrics.gridTop + getPagePadding(target.width).y;
-    const scale =
-      screenGuide === "current" && !hideTitleInFullscreen
-        ? fitScale
-        : getFitScaleForViewport(target.width);
-    screenGuideY = (target.height - chrome) / scale;
-    screenGuideY = Math.max(0, Math.round(screenGuideY));
+    screenGuideY = Math.max(
+      0,
+      Math.round(target.height / getFitScaleForViewport(target.width)),
+    );
   }
 
   const cycleViewMode = useCallback(() => {
@@ -1108,7 +1063,7 @@ export function Dashboard() {
     );
   }
 
-  const baseLayouts: Layouts = dashboard.layouts || {
+  let baseLayouts: Layouts = dashboard.layouts || {
     lg: (dashboard.DashboardWidgets || []).map((dw) => ({
       i: dw.id,
       x: dw.position?.x || 0,
@@ -1117,6 +1072,34 @@ export function Dashboard() {
       h: dw.position?.h || 2,
     })),
   };
+
+  // Widgets missing from the lg layout (just added) go below the others with
+  // their own size, instead of the grid's 1×1 fallback.
+  const lgLayout = baseLayouts.lg || [];
+  const placedIds = new Set(lgLayout.map((item) => item.i));
+  const unplacedWidgets = (dashboard.DashboardWidgets || []).filter(
+    (dw) => !placedIds.has(dw.id),
+  );
+  if (unplacedWidgets.length > 0) {
+    let nextY = lgLayout.reduce((max, item) => Math.max(max, item.y + item.h), 0);
+    baseLayouts = {
+      ...baseLayouts,
+      lg: [
+        ...lgLayout,
+        ...unplacedWidgets.map((dw) => {
+          const item = {
+            i: dw.id,
+            x: 0,
+            y: nextY,
+            w: Math.min(dw.position?.w || 2, GRID_COLS.lg),
+            h: dw.position?.h || 1,
+          };
+          nextY += item.h;
+          return item;
+        }),
+      ],
+    };
+  }
 
   const centeredLayouts: Layouts = Object.fromEntries(
     Object.entries(baseLayouts).map(([breakpoint, layout]) => {
@@ -1196,6 +1179,7 @@ export function Dashboard() {
   const particleHue = DASHBOARD_TONES[dashboardTone].particleHue;
 
   return (
+    <DashboardInfoProvider value={{ name: dashboard.name }}>
     <div
       ref={dashboardContainerRef}
       className={`min-h-screen bg-gradient-to-br ${dashboardGradientClass} relative overflow-hidden`}
@@ -1255,25 +1239,17 @@ export function Dashboard() {
         className={`relative z-10 flex flex-col ${
           isMobileView && !editMode ? "h-screen overflow-hidden" : "min-h-screen"
         } ${
-          shouldHideTitle
-            ? "py-0"
-            : compactEditHeader
-              ? "py-2"
-              : "py-6 md:py-8 lg:py-10"
+          isFullscreen ? "py-0" : editMode ? "py-2" : "py-6 md:py-8 lg:py-10"
         }`}
       >
         <div className="w-full max-w-[1760px] mx-auto px-5 md:px-7 lg:px-8 flex-1 flex flex-col min-h-0">
           {/* Header */}
-          <header className={`${shouldHideTitle ? "hidden" : "mb-2 md:mb-3"}`}>
+          {/* Header: only outside fullscreen, slim while editing */}
+          <header className={`${isFullscreen ? "hidden" : "mb-2 md:mb-3"}`}>
             <div className="px-2 md:px-3 py-2 flex items-center justify-between gap-2">
-              {compactEditHeader && (
-                <span className="text-xs text-white/50">
-                  Titre masqué en plein écran
-                </span>
-              )}
-              {!shouldHideTitle && !compactEditHeader && (
+              {!isFullscreen && (
                 <div>
-                  <div className="flex items-center gap-3 mb-2">
+                  <div className={`flex items-center gap-3 ${editMode ? "" : "mb-2"}`}>
                     {editMode ? (
                       <div className="flex items-center gap-2">
                         <input
@@ -1288,7 +1264,7 @@ export function Dashboard() {
                               e.currentTarget.blur();
                             }
                           }}
-                          className="rename-dashboard-input text-3xl md:text-4xl font-bold px-3 py-1 rounded-xl bg-white/10 border border-white/20 text-white focus:outline-none focus:ring-2 focus:ring-purple-400"
+                          className="rename-dashboard-input text-xl font-bold px-3 py-1 rounded-xl bg-white/10 border border-white/20 text-white focus:outline-none focus:ring-2 focus:ring-purple-400"
                           placeholder="Nom du dashboard"
                         />
                         {savingDashboardName && (
@@ -1303,7 +1279,7 @@ export function Dashboard() {
                       </h1>
                     )}
                   </div>
-                  {!isFullscreen && (
+                  {!editMode && (
                     <p className="text-white/60 font-light text-sm">
                       Control your connected devices
                     </p>
@@ -1455,26 +1431,6 @@ export function Dashboard() {
                           </div>
                         )}
 
-                        {/* Title in fullscreen toggle (edit mode only) */}
-                        {editMode && (
-                          <button
-                            onClick={() => setHideTitleInFullscreen((prev) => !prev)}
-                            className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-white/10 transition-colors text-left"
-                          >
-                            <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                              hideTitleInFullscreen ? "bg-emerald-500/20" : "bg-white/10"
-                            }`}>
-                              <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={hideTitleInFullscreen ? "M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.878 9.878L3 3m6.878 6.878l4.242 4.242M21 21l-4.879-4.879" : "M15 12a3 3 0 11-6 0 3 3 0 016 0z M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"} />
-                              </svg>
-                            </div>
-                            <div>
-                              <div className="text-sm text-white">Titre plein écran</div>
-                              <div className="text-xs text-white/50">{hideTitleInFullscreen ? "Masqué" : "Visible"}</div>
-                            </div>
-                          </button>
-                        )}
-
                         {/* Screen guide (edit mode only) */}
                         {editMode && fitMode && (
                           <button
@@ -1524,7 +1480,7 @@ export function Dashboard() {
             className={`flex-1 flex min-h-0 ${
               isMobileView && !editMode
                 ? "items-stretch"
-                : shouldHideTitle
+                : isFullscreen
                   ? "items-center"
                   : "items-start"
             }`}
@@ -1979,6 +1935,32 @@ export function Dashboard() {
                               </button>
                             )}
                             {dashboardWidget.Widget?.component ===
+                              "Title" && (
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  e.preventDefault();
+                                  const current = TITLE_ALIGNS.indexOf(
+                                    dashboardWidget.config?.align,
+                                  );
+                                  void updateSectionConfig(dashboardWidget.id, {
+                                    align:
+                                      TITLE_ALIGNS[
+                                        (Math.max(current, 0) + 1) % TITLE_ALIGNS.length
+                                      ],
+                                  });
+                                }}
+                                onMouseDown={(e) => {
+                                  e.stopPropagation();
+                                  e.preventDefault();
+                                }}
+                                className="widget-style-button px-3 py-1.5 rounded-md text-xs font-medium border transition-colors bg-slate-900/80 border-white/25 text-white/80 hover:text-white"
+                                title="Aligner à gauche / au centre / à droite"
+                              >
+                                Alignement
+                              </button>
+                            )}
+                            {dashboardWidget.Widget?.component ===
                               "Clock" && (
                               <button
                                 onClick={(e) => {
@@ -2103,8 +2085,7 @@ export function Dashboard() {
                         padding: `${2 / fitScale}px ${8 / fitScale}px`,
                       }}
                     >
-                      Bas de l'écran · {getScreenGuideLabel(screenGuide)}
-                      {screenGuideFullscreen && " (plein écran)"}
+                      Bas de l'écran en plein écran · {getScreenGuideLabel(screenGuide)}
                     </span>
                   </div>
                 )}
@@ -2293,6 +2274,7 @@ export function Dashboard() {
         v0.6
       </span>
     </div>
+    </DashboardInfoProvider>
   );
 }
 
@@ -2446,6 +2428,13 @@ function AddWidgetModal({
       };
     }
 
+    if (widget.name === "Title") {
+      return {
+        align: "left",
+        transparentBackground: true,
+      };
+    }
+
     if (widget.name === "PhotoFrame") {
       return {
         photos: [],
@@ -2555,7 +2544,11 @@ function AddWidgetModal({
         widgetId: selectedWidget.id,
         genericDeviceIds,
         config: widgetConfig,
-        position: { x: 0, y: 0, w: 2, h: 1 },
+        // A title needs room for its text; other widgets start small.
+        position:
+          selectedWidget.name === "Title"
+            ? { x: 0, y: 0, w: 4, h: 1 }
+            : { x: 0, y: 0, w: 2, h: 1 },
       });
 
       onSuccess();
@@ -2867,6 +2860,10 @@ function AddWidgetModal({
                         TextTicker: {
                           gradient: "from-fuchsia-500/20 to-violet-500/20",
                           icon: "📢",
+                        },
+                        Title: {
+                          gradient: "from-white/15 to-purple-500/20",
+                          icon: "🔤",
                         },
                         Clock: {
                           gradient: "from-cyan-500/20 to-blue-500/20",

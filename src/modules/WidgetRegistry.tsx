@@ -13,6 +13,7 @@ import { PhotoFrame } from "./PhotoFrame/PhotoFrame";
 import { ColorSlider } from "./ColorSlider/ColorSlider";
 import { WhiteSlider } from "./WhiteSlider/WhiteSlider";
 import { LightControl } from "./LightControl/LightControl";
+import { Title } from "./Title/Title";
 /**
  * Registry des widgets disponibles
  * Mappe les component names (depuis la BDD) aux composants React
@@ -40,6 +41,7 @@ export const widgetRegistry: WidgetRegistryMap = {
   ColorSlider: ColorSlider,
   WhiteSlider: WhiteSlider,
   LightControl: LightControl,
+  Title: Title,
 };
 
 /**
