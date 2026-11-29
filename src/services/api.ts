@@ -13,18 +13,17 @@ import type {
   DashboardWidget,
 } from "../types";
 
+import { getToken, setToken, clearToken, redirectToLogin } from "./session";
+
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3000";
 
 class ApiService {
-  private getToken(): string | null {
-    return localStorage.getItem("token");
-  }
 
   private async request<T>(
     endpoint: string,
     options: RequestInit = {},
   ): Promise<T> {
-    const token = this.getToken();
+    const token = getToken();
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       ...(options.headers as Record<string, string>),
@@ -39,6 +38,13 @@ class ApiService {
       headers,
     });
 
+    // A 401 on an authenticated request means the session is dead (expired or
+    // revoked token): go back to the login page instead of failing silently.
+    if (response.status === 401 && token) {
+      redirectToLogin();
+      throw new Error("Session expired");
+    }
+
     if (!response.ok) {
       const error = await response
         .json()
@@ -51,15 +57,26 @@ class ApiService {
 
   // ============ AUTH ============
 
-  async login(email: string, password: string): Promise<LoginResponse> {
+  async login(
+    email: string,
+    password: string,
+    remember = false,
+  ): Promise<LoginResponse> {
+    // Drop any previous session first: a stale token must not turn a
+    // "wrong password" 401 into a "session expired" redirect.
+    clearToken();
     const data = await this.request<LoginResponse>("/auth/login", {
       method: "POST",
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, remember }),
     });
 
-    // Store token
-    localStorage.setItem("token", data.token);
+    setToken(data.token, remember);
     return data;
+  }
+
+  /** Renew the current token (sliding session). */
+  async refreshToken(): Promise<{ token: string }> {
+    return this.request("/auth/refresh", { method: "POST" });
   }
 
   async register(
@@ -72,7 +89,7 @@ class ApiService {
       body: JSON.stringify({ email, password, name }),
     });
 
-    localStorage.setItem("token", data.token);
+    setToken(data.token, false);
     return data;
   }
 
@@ -81,7 +98,7 @@ class ApiService {
   }
 
   logout() {
-    localStorage.removeItem("token");
+    clearToken();
   }
 
   // ============ PROVIDERS ============

@@ -3,13 +3,16 @@ import { Login } from "./pages/Login";
 import { Dashboard } from "./pages/Dashboard";
 import { Admin } from "./pages/Admin";
 import { WeatherProvider } from "./contexts/WeatherContext";
+import { getToken } from "./services/session";
+import { useSessionKeepAlive } from "./hooks/useSessionKeepAlive";
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const token = localStorage.getItem("token");
-  return token ? children : <Navigate to="/login" />;
+  return getToken() ? children : <Navigate to="/login" />;
 }
 
 function App() {
+  useSessionKeepAlive();
+
   return (
     <WeatherProvider>
       <BrowserRouter>
