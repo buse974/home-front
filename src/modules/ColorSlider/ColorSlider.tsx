@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import type { WidgetComponentProps } from "../../types";
 import { api } from "../../services/api";
 import { useWidgetRealtimeState } from "../hooks/useWidgetRealtimeState";
+import { conicGradient } from "../../utils/conicGradient";
+
+const HUE_WHEEL_COLORS = ["#ff3f3f", "#ffd93f", "#52ff3f", "#3fffd6", "#3f7bff", "#b13fff", "#ff3f8f", "#ff3f3f"];
 
 function hslToHex(h: number, s: number, l: number) {
   const saturation = s / 100;
@@ -215,7 +218,7 @@ export function ColorSlider({ dashboardWidget }: WidgetComponentProps) {
             className="relative w-[170px] h-[170px] rounded-full cursor-pointer touch-none select-none transition-all duration-500"
             style={{
               background:
-                "conic-gradient(from -90deg, #ff3f3f, #ffd93f, #52ff3f, #3fffd6, #3f7bff, #b13fff, #ff3f8f, #ff3f3f)",
+                conicGradient(HUE_WHEEL_COLORS, -90),
               filter: isOn ? "none" : "grayscale(1) brightness(0.4)",
               opacity: isOn ? 1 : 0.6,
             }}

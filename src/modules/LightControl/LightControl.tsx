@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import type { WidgetComponentProps } from "../../types";
 import { api } from "../../services/api";
 import { useWidgetRealtimeState } from "../hooks/useWidgetRealtimeState";
+import { conicGradient } from "../../utils/conicGradient";
+
+const HUE_WHEEL_COLORS = ["#ff3f3f", "#ffd93f", "#52ff3f", "#3fffd6", "#3f7bff", "#b13fff", "#ff3f8f", "#ff3f3f"];
+const WHITE_WHEEL_COLORS = ["#7ec8ff", "#d6ecff", "#f6f6f6", "#ffe1b1", "#ffbe73", "#7ec8ff"];
 
 type LightMode = "color" | "white";
 
@@ -344,8 +348,8 @@ export function LightControl({ dashboardWidget }: WidgetComponentProps) {
             style={{
               background:
                 mode === "color"
-                  ? "conic-gradient(from -90deg, #ff3f3f, #ffd93f, #52ff3f, #3fffd6, #3f7bff, #b13fff, #ff3f8f, #ff3f3f)"
-                  : "conic-gradient(from -90deg, #7ec8ff, #d6ecff, #f6f6f6, #ffe1b1, #ffbe73, #7ec8ff)",
+                  ? conicGradient(HUE_WHEEL_COLORS, -90)
+                  : conicGradient(WHITE_WHEEL_COLORS, -90),
             }}
           />
 
@@ -355,8 +359,8 @@ export function LightControl({ dashboardWidget }: WidgetComponentProps) {
             style={{
               background:
                 mode === "color"
-                  ? "conic-gradient(from -90deg, #ff3f3f, #ffd93f, #52ff3f, #3fffd6, #3f7bff, #b13fff, #ff3f8f, #ff3f3f)"
-                  : "conic-gradient(from -90deg, #7ec8ff, #d6ecff, #f6f6f6, #ffe1b1, #ffbe73, #7ec8ff)",
+                  ? conicGradient(HUE_WHEEL_COLORS, -90)
+                  : conicGradient(WHITE_WHEEL_COLORS, -90),
             }}
           />
 
