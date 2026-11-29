@@ -1,4 +1,19 @@
 @tailwind base;
+
+/* Tailwind's preflight resets buttons with a selector list containing :where().
+   Browsers without :where() (Firefox < 78, e.g. Android 4.4 tablets) drop that
+   whole rule, so buttons keep their native light background. Same reset,
+   written without :where(); in the base layer so utilities still override it. */
+@layer base {
+  button,
+  [type='button'],
+  [type='reset'],
+  [type='submit'] {
+    -webkit-appearance: button;
+    background-color: transparent;
+    background-image: none;
+  }
+}
 @tailwind components;
 @tailwind utilities;
 
